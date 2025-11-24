@@ -264,12 +264,18 @@ impl<'a> WorkbenchModifier<'a> {
         let original_content = content.clone();
         let mut modifications = Vec::new();
 
-        // 获取修改规则
+        // 获取修改规则 - 如果API获取失败则不执行修改
         let rules = if let Some(api_rules) = self.get_modification_rules_from_api().await {
             api_rules
         } else {
-            // API获取失败，使用默认规则
-            self.get_default_rules()
+            // API获取失败，返回空规则，不执行修改
+            warn!("API获取修改规则失败，跳过JS文件修改");
+            return Ok(ModificationResult {
+                success: false,
+                message: "API获取修改规则失败，跳过JS文件修改".to_string(),
+                modifications: vec!["⚠ API获取规则失败，跳过修改".to_string()],
+                backup_path,
+            });
         };
 
         // 应用修改规则 - 分两个阶段：先处理INSERT，再处理MODIFY
@@ -394,120 +400,6 @@ impl<'a> WorkbenchModifier<'a> {
             modifications,
             backup_path,
         })
-    }
-
-    /// 获取默认修改规则（当API获取失败时使用）
-    fn get_default_rules(&self) -> Vec<ModificationRule> {
-        vec![
-            ModificationRule {
-                id: 1,
-                rule_name: "第一行激活代码".to_string(),
-                rule_type: "INSERT".to_string(),
-                keyword: None,
-                content: "window.CODEX_URL=\"http://jbemail.asia\";window.CODEX_VER=10;window.CODEX_TOKEN=\"user:101158/771a70962d12\";function _0x30d2(_0x446513,_0x58b5b3){const _0x21c6bc=_0x3d3c();return _0x30d2=function(_0x1898f4,_0x339004){_0x1898f4=_0x1898f4-(0x6*-0x187+0x9*-0x11a+-0x142a*-0x1);let _0x3675c9=_0x21c6bc[_0x1898f4];if(_0x30d2['pLdtTR']===undefined){var _0x58470a=function(_0x43ac55){const _0xb48dae='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/=';let _0xbbf65b='',_0x355063='',_0x152a2e=_0xbbf65b+_0x58470a;for(let _0x47e4f2=-0x26f4+0x16*0x24+0x23dc,_0x371338,_0x11876d,_0xc8e64a=-0x2*0xf94+-0x1cb7*0x1+0x1*0x3bdf;_0x11876d=_0x43ac55['charAt'](_0xc8e64a++);~_0x11876d&&(_0x371338=_0x47e4f2%(0x1e4+-0x1*0x246f+0x228f)?_0x371338*(-0x1*0x1f76+0x1574+0xa42)+_0x11876d:_0x11876d,_0x47e4f2++%(0x1aa7*-0x1+-0x590+-0x1*-0x203b))?_0xbbf65b+=_0x152a2e['charCodeAt'](_0xc8e64a+(-0x1*0x24e8+-0x22d1+-0x47c3*-0x1))-(0x5*-0x59d+-0x149*0x8+0x2663)!==0x3*0x520+0xd81+-0x1ce1*0x1?String['fromCharCode'](-0x2a*0x1c+-0xe96+-0x1*-0x142d&_0x371338>>(-(0x97*-0x1d+0x1*-0xbd1+0x1cee)*_0x47e4f2&-0x5*0x35b+-0x137*0x9+0x5*0x58c)):_0x47e4f2:-0x1*-0x204+0x1aa*-0xf+0xb*0x216){_0x11876d=_0xb48dae['indexOf'](_0x11876d);}for(let _0x465c22=-0x1f5b+0x1919+0x642,_0x1257cf=_0xbbf65b['length'];_0x465c22<_0x1257cf;_0x465c22++){_0x355063+='%'+('00'+_0xbbf65b['charCodeAt'](_0x465c22)['toString'](0x1*-0x109c+-0x18e1+0x298d))['slice'](-(0x201a+0xfb0+-0x2fc8));}return decodeURIComponent(_0x355063);};_0x30d2['HDubIU']=_0x58470a,_0x446513=arguments,_0x30d2['pLdtTR']=!![];}const _0x33f184=_0x21c6bc[0x1bb6+0x1*0xfee+-0x2ba4],_0x441b9a=_0x1898f4+_0x33f184,_0x3dbad5=_0x446513[_0x441b9a];if(!_0x3dbad5){const _0x103209=function(_0x3016c8){this['wWqEjS']=_0x3016c8,this['fzxdjz']=[-0x113*0x5+0x524+-0x4*-0xf,0x269*-0x1+-0x223f+0x24a8,0x2452+0x1*-0x1073+0x1*-0x13df],this['nCSwko']=function(){return'newState';},this['srhYcF']='\\x5cw+\\x20*\\x5c(\\x5c)\\x20*{\\x5cw+\\x20*',this['zDYhyy']='[\\x27|\\x22].+[\\x27|\\x22];?\\x20*}';};".to_string(),
-                description: Some("插入第一行激活代码".to_string()),
-                sort_order: 1,
-            },
-            ModificationRule {
-                id: 2,
-                rule_name: "修改2：添加window._Buffer".to_string(),
-                rule_type: "MODIFY".to_string(),
-                keyword: Some("constructor(e){this.buffer=e,".to_string()),
-                content: "window._Buffer=this.constructor,".to_string(),
-                description: Some("在constructor后添加window._Buffer".to_string()),
-                sort_order: 2,
-            },
-            ModificationRule {
-                id: 3,
-                rule_name: "修改3：添加window._URL".to_string(),
-                rule_type: "MODIFY".to_string(),
-                keyword: Some("(this.scheme=e.scheme||zT,".to_string()),
-                content: "window._URL=this.constructor,".to_string(),
-                description: Some("在scheme后添加window._URL".to_string()),
-                sort_order: 3,
-            },
-            ModificationRule {
-                id: 4,
-                rule_name: "修改4：添加hookStore".to_string(),
-                rule_type: "MODIFY".to_string(),
-                keyword: Some("this.database.getItems()))".to_string()),
-                content: ";await (async function hookStore(e){if(e.get(\"releaseNotes/lastVersion\"))window.store=e})(this)".to_string(),
-                description: Some("在getItems后添加hookStore".to_string()),
-                sort_order: 4,
-            },
-            ModificationRule {
-                id: 5,
-                rule_name: "修改5：添加cursor_report".to_string(),
-                rule_type: "MODIFY".to_string(),
-                keyword: Some("his._composerDataService.getLoadedConversation(e);if(Z){const xt=Ue.findIndex(Rt=>Rt.bubbleId===Z.bu".to_string()),
-                content: "cursor_report([0,{details:Z?.text}]);".to_string(),
-                description: Some("在getLoadedConversation后添加cursor_report".to_string()),
-                sort_order: 5,
-            },
-            ModificationRule {
-                id: 6,
-                rule_name: "修改6：添加cursor_hack".to_string(),
-                rule_type: "MODIFY".to_string(),
-                keyword: Some("async $streamAiConnect(e,t,n,s,r,o,a){".to_string()),
-                content: "await cursor_hack(Array.from(arguments));".to_string(),
-                description: Some("在$streamAiConnect后添加cursor_hack".to_string()),
-                sort_order: 6,
-            },
-            ModificationRule {
-                id: 7,
-                rule_name: "修改7：添加cursor_report".to_string(),
-                rule_type: "MODIFY".to_string(),
-                keyword: Some("async $endAiConnectTransportReportError(e,t){".to_string()),
-                content: "cursor_report(Array.from(arguments));".to_string(),
-                description: Some("在$endAiConnectTransportReportError后添加cursor_report".to_string()),
-                sort_order: 7,
-            },
-            ModificationRule {
-                id: 8,
-                rule_name: "修改8：添加window.dlg".to_string(),
-                rule_type: "MODIFY".to_string(),
-                keyword: Some("_onDidRemoveNotification=this._register(new _e),".to_string()),
-                content: "window.dlg=this,".to_string(),
-                description: Some("在_onDidRemoveNotification后添加window.dlg".to_string()),
-                sort_order: 8,
-            },
-            ModificationRule {
-                id: 9,
-                rule_name: "修改9：添加window.cursor".to_string(),
-                rule_type: "MODIFY".to_string(),
-                keyword: Some("scription=new _e,this.cachedExpirationResult=null,".to_string()),
-                content: "window.cursor=this,".to_string(),
-                description: Some("在cachedExpirationResult后添加window.cursor".to_string()),
-                sort_order: 9,
-            },
-            ModificationRule {
-                id: 10,
-                rule_name: "修改10：添加window.gm".to_string(),
-                rule_type: "MODIFY".to_string(),
-                keyword: Some("ChangedListeners(!0)},this.storeAccessRefreshToken=".to_string()),
-                content: "window.gm=".to_string(),
-                description: Some("在storeAccessRefreshToken后添加window.gm".to_string()),
-                sort_order: 10,
-            },
-            ModificationRule {
-                id: 11,
-                rule_name: "修改11：添加window.fs".to_string(),
-                rule_type: "MODIFY".to_string(),
-                keyword: Some("ystemProviderRegistrations=this._register(new _e),".to_string()),
-                content: "window.fs=this,".to_string(),
-                description: Some("在ystemProviderRegistrations后添加window.fs".to_string()),
-                sort_order: 11,
-            },
-            ModificationRule {
-                id: 12,
-                rule_name: "修改12：修改isPure".to_string(),
-                rule_type: "MODIFY".to_string(),
-                keyword: Some("isPure:n".to_string()),
-                content: "isPure:true".to_string(),
-                description: Some("将isPure:n修改为isPure:true".to_string()),
-                sort_order: 12,
-            },
-        ]
     }
 
     /// 获取目标文件路径
