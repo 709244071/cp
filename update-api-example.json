@@ -1,0 +1,12 @@
+{
+  "version": "1.8.13",
+  "notes": "## 更新内容\n\n### 新功能\n- 新增了高级模式默认开启\n- 优化了激活码过期检测\n- 改进了使用量显示\n\n### 修复\n- 修复了普通模型显示问题\n- 修复了激活码过期仍可操作的问题\n- 修复了使用量获取401错误\n\n### 改进\n- 优化了界面显示\n- 提升了性能",
+  "pub_date": "2025-11-06T10:00:00Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "将build-and-sign.ps1脚本生成的签名字符串粘贴到这里",
+      "url": "https://your-server.com/downloads/cursor-pool_1.8.13_x64-setup.nsis.zip"
+    }
+  }
+}
+

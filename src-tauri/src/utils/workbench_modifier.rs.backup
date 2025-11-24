@@ -1,0 +1,493 @@
+use crate::database::Database;
+use crate::utils::paths::AppPaths;
+use crate::api::client::ApiClient;
+use std::fs;
+use tracing::{info, warn};
+
+/// 代码配置结构体
+#[derive(Debug, Clone)]
+pub struct CodeConfig {
+    pub id: i32,
+    pub name: String,
+    pub code_type: String,
+    pub sort_order: i32,
+    pub keyword: Option<String>,
+    pub content: String,
+    pub description: Option<String>,
+}
+
+/// Workbench文件修改器
+pub struct WorkbenchModifier<'a> {
+    target_file: Option<std::path::PathBuf>,
+    activation_code: String,
+    api_client: Option<&'a ApiClient>,
+}
+
+/// 修改结果
+#[derive(Debug, Clone)]
+pub struct ModificationResult {
+    pub success: bool,
+    pub message: String,
+    pub modifications: Vec<String>,
+    pub backup_path: Option<std::path::PathBuf>,
+}
+
+impl<'a> WorkbenchModifier<'a> {
+    /// 创建新的修改器实例
+    pub fn new(activation_code: String, api_client: Option<&'a ApiClient>) -> Self {
+        Self {
+            target_file: None,
+            activation_code,
+            api_client,
+        }
+    }
+
+    /// 根据操作系统查找并设置目标文件
+    pub async fn find_and_set_target_file(&mut self, db: Option<&Database>) -> Result<(), String> {
+        // 优先从数据库获取保存的main.js路径，然后推导workbench文件路径
+        if let Some(db) = db {
+            if let Ok(Some(main_js_path)) = AppPaths::get_saved_path_from_db(db) {
+                if let Some(workbench_path) = self.derive_workbench_path_from_main_js(&main_js_path) {
+                    if workbench_path.exists() {
+                        self.target_file = Some(workbench_path);
+                        info!("从main.js路径推导到workbench文件: {:?}", self.target_file);
+                        return Ok(());
+                    }
+                }
+            }
+        }
+
+        // 如果数据库路径不可用，使用默认路径
+        let target_file = if cfg!(target_os = "windows") {
+            self.find_windows_workbench_file(db).await?
+        } else if cfg!(target_os = "macos") {
+            self.find_macos_workbench_file(db).await?
+        } else if cfg!(target_os = "linux") {
+            self.find_linux_workbench_file(db).await?
+        } else {
+            return Err(format!("不支持的操作系统: {}", std::env::consts::OS));
+        };
+
+        if target_file.exists() {
+            self.target_file = Some(target_file);
+            info!("找到workbench文件: {:?}", self.target_file);
+            Ok(())
+        } else {
+            Err("未找到workbench文件".to_string())
+        }
+    }
+
+    /// Windows系统查找workbench文件
+    async fn find_windows_workbench_file(&self, db: Option<&Database>) -> Result<std::path::PathBuf, String> {
+        // 优先从数据库获取保存的路径
+        if let Some(db) = db {
+            if let Ok(Some(saved_path)) = AppPaths::get_saved_path_from_db(db) {
+                // 从main.js路径推导workbench文件路径
+                if let Some(workbench_path) = self.derive_workbench_path_from_main_js(&saved_path) {
+                    if workbench_path.exists() {
+                        info!("从数据库路径推导到workbench文件: {:?}", workbench_path);
+                        return Ok(workbench_path);
+                    }
+                }
+            }
+        }
+
+        // 尝试从默认安装路径查找
+        let default_paths = vec![
+            r"C:\Program Files\cursor\resources\app\out\vs\workbench\workbench.desktop.main.js",
+            r"C:\Program Files (x86)\cursor\resources\app\out\vs\workbench\workbench.desktop.main.js",
+        ];
+
+        for path in default_paths {
+            let path_buf = std::path::PathBuf::from(path);
+            if path_buf.exists() {
+                info!("找到默认workbench文件: {:?}", path_buf);
+                return Ok(path_buf);
+            }
+        }
+
+        // 尝试从环境变量PATH查找
+        if let Ok(path) = std::env::var("PATH") {
+            for dir in path.split(';') {
+                if dir.to_lowercase().contains("cursor") {
+                    let workbench_path = std::path::PathBuf::from(dir)
+                        .join("resources")
+                        .join("app")
+                        .join("out")
+                        .join("vs")
+                        .join("workbench")
+                        .join("workbench.desktop.main.js");
+
+                    if workbench_path.exists() {
+                        info!("从环境变量找到workbench文件: {:?}", workbench_path);
+                        return Ok(workbench_path);
+                    }
+                }
+            }
+        }
+
+        Err("Windows系统下未找到workbench文件".to_string())
+    }
+
+    /// macOS系统查找workbench文件
+    async fn find_macos_workbench_file(&self, _db: Option<&Database>) -> Result<std::path::PathBuf, String> {
+        let home = std::env::var("HOME").map_err(|e| format!("获取HOME路径失败: {}", e))?;
+        
+        let possible_paths = vec![
+            format!("{}/Applications/Cursor.app/Contents/Resources/app/out/vs/workbench/workbench.desktop.main.js", home),
+            format!("{}/Applications/Cursor.app/Contents/Resources/app/out/vs/workbench/workbench.main.js", home),
+        ];
+
+        for path in possible_paths {
+            let path_buf = std::path::PathBuf::from(path);
+            if path_buf.exists() {
+                return Ok(path_buf);
+            }
+        }
+
+        Err("macOS系统下未找到workbench文件".to_string())
+    }
+
+    /// Linux系统查找workbench文件
+    async fn find_linux_workbench_file(&self, _db: Option<&Database>) -> Result<std::path::PathBuf, String> {
+        let home = std::env::var("HOME").map_err(|e| format!("获取HOME路径失败: {}", e))?;
+        
+        let possible_paths = vec![
+            format!("{}/.local/share/cursor/resources/app/out/vs/workbench/workbench.desktop.main.js", home),
+            format!("{}/opt/cursor/resources/app/out/vs/workbench/workbench.desktop.main.js", home),
+            format!("{}/usr/bin/cursor/resources/app/out/vs/workbench/workbench.desktop.main.js", home),
+        ];
+
+        for path in possible_paths {
+            let path_buf = std::path::PathBuf::from(path);
+            if path_buf.exists() {
+                return Ok(path_buf);
+            }
+        }
+
+        Err("Linux系统下未找到workbench文件".to_string())
+    }
+
+    /// 从main.js路径推导workbench文件路径
+    fn derive_workbench_path_from_main_js(&self, main_js_path: &std::path::Path) -> Option<std::path::PathBuf> {
+        // 预期路径结构: .../resources/app/out/main.js
+        // 目标路径: .../resources/app/out/vs/workbench/workbench.desktop.main.js
+        
+        if let Some(out_dir) = main_js_path.parent() {
+            let workbench_path = out_dir
+                .join("vs")
+                .join("workbench")
+                .join("workbench.desktop.main.js");
+            
+            if workbench_path.exists() {
+                return Some(workbench_path);
+            }
+        }
+        None
+    }
+
+    /// 从接口获取代码修改配置
+    async fn get_code_configs_from_api(&self) -> Option<Vec<CodeConfig>> {
+        if let Some(client) = self.api_client {
+            info!("尝试从API获取代码修改配置");
+            
+            let url = format!("{}/cursor/code-configs", client.get_base_url());
+            
+            match client.get(&url).send().await {
+                Ok(response) => {
+                    if response.status().is_success() {
+                        match response.json::<serde_json::Value>().await {
+                            Ok(json_response) => {
+                                let status = json_response["status"].as_i64().unwrap_or(500);
+                                if status == 200 {
+                                    if let Some(data) = json_response["data"].as_array() {
+                                        let mut configs = Vec::new();
+                                        for item in data {
+                                            if let (Some(id), Some(name), Some(code_type), Some(sort_order), Some(content)) = (
+                                                item["id"].as_i64(),
+                                                item["name"].as_str(),
+                                                item["code_type"].as_str(),
+                                                item["sort_order"].as_i64(),
+                                                item["content"].as_str()
+                                            ) {
+                                                let config = CodeConfig {
+                                                    id: id as i32,
+                                                    name: name.to_string(),
+                                                    code_type: code_type.to_string(),
+                                                    sort_order: sort_order as i32,
+                                                    keyword: item["keyword"].as_str().map(|s| s.to_string()),
+                                                    content: content.to_string(),
+                                                    description: item["description"].as_str().map(|s| s.to_string()),
+                                                };
+                                                configs.push(config);
+                                            }
+                                        }
+                                        info!("成功从API获取到 {} 个代码配置", configs.len());
+                                        return Some(configs);
+                                    }
+                                } else {
+                                    let msg = json_response["msg"].as_str().unwrap_or("未知错误");
+                                    warn!("API返回状态异常: {}, 消息: {}", status, msg);
+                                }
+                            }
+                            Err(e) => {
+                                warn!("解析API响应JSON失败: {}", e);
+                            }
+                        }
+                    } else {
+                        warn!("API请求失败，状态码: {}", response.status());
+                    }
+                }
+                Err(e) => {
+                    warn!("从API获取代码配置失败: {}", e);
+                }
+            }
+        }
+        None
+    }
+
+    /// 应用代码配置到文件内容
+    fn apply_code_configs(&self, content: &mut String, configs: &[CodeConfig]) -> Vec<String> {
+        let mut modifications = Vec::new();
+        
+        for config in configs {
+            match config.code_type.as_str() {
+
+    Ok(ModificationResult {
+        success: true,
+        message,
+        modifications,
+        backup_path,
+    })
+}
+            let replacement = format!("{}{}", keyword3, insert3);
+            if !content.contains(&replacement) {
+                content = content.replacen(keyword3, &replacement, 1);
+                modifications.push("✓ 修改3: 在 scheme 后添加 window._URL".to_string());
+            } else {
+                modifications.push("⚠ 修改3: 已存在，跳过".to_string());
+            }
+        } else {
+            modifications.push("✗ 修改3: 未找到关键字".to_string());
+        }
+
+        // 修改4: 在 this.database.getItems())) 后面添加
+        let keyword4 = "this.database.getItems()))";
+        let insert4 = ";await (async function hookStore(e){if(e.get(\"releaseNotes/lastVersion\"))window.store=e})(this)";
+        if content.contains(keyword4) {
+            let replacement = format!("{}{}", keyword4, insert4);
+            if !content.contains(&replacement) {
+                content = content.replacen(keyword4, &replacement, 1);
+                modifications.push("✓ 修改4: 在 getItems 后添加 hookStore".to_string());
+            } else {
+                modifications.push("⚠ 修改4: 已存在，跳过".to_string());
+            }
+        } else {
+            modifications.push("✗ 修改4: 未找到关键字".to_string());
+        }
+
+        // 修改5: 在 his._composerDataService.getLoadedConversation(e); 后面、if(Z) 前面添加
+        let keyword5 = "his._composerDataService.getLoadedConversation(e);if(Z){const xt=Ue.findIndex(Rt=>Rt.bubbleId===Z.bu";
+        let insert5 = "cursor_report([0,{details:Z?.text}]);";
+        if content.contains(keyword5) {
+            let replacement = format!("his._composerDataService.getLoadedConversation(e);{}if(Z){{const xt=Ue.findIndex(Rt=>Rt.bubbleId===Z.bu", insert5);
+            if !content.contains(&replacement) {
+                content = content.replacen(keyword5, &replacement, 1);
+                modifications.push("✓ 修改5: 在 getLoadedConversation 后添加 cursor_report".to_string());
+            } else {
+                modifications.push("⚠ 修改5: 已存在，跳过".to_string());
+            }
+        } else {
+            modifications.push("✗ 修改5: 未找到关键字".to_string());
+        }
+
+        // 修改6: 在 async $streamAiConnect(e,t,n,s,r,o,a){ 后面添加
+        let keyword6 = "async $streamAiConnect(e,t,n,s,r,o,a){";
+        let insert6 = "await cursor_hack(Array.from(arguments));";
+        if content.contains(keyword6) {
+            if let Some(idx) = content.find(keyword6) {
+                if let Some(brace_idx) = content[idx..].find('{') {
+                    let brace_idx = idx + brace_idx;
+                    let check_str = format!("{}\n{}", keyword6, insert6);
+                    if !content.contains(&check_str) && !content.contains(&format!("{}{{{}}}", keyword6, insert6)) {
+                        content = format!("{}{}{}", &content[..=brace_idx], insert6, &content[brace_idx+1..]);
+                        modifications.push("✓ 修改6: 在 $streamAiConnect 后添加 cursor_hack".to_string());
+                    } else {
+                        modifications.push("⚠ 修改6: 已存在，跳过".to_string());
+                    }
+                } else {
+                    modifications.push("✗ 修改6: 未找到 { 符号".to_string());
+                }
+            } else {
+                modifications.push("✗ 修改6: 未找到 $streamAiConnect 关键字".to_string());
+            }
+        } else {
+            modifications.push("✗ 修改6: 未找到 $streamAiConnect 关键字".to_string());
+        }
+
+        // 修改7: 在 async $endAiConnectTransportReportError(e,t){ 后面添加
+        let keyword7 = "async $endAiConnectTransportReportError(e,t){";
+        let insert7 = "cursor_report(Array.from(arguments));";
+        if content.contains(keyword7) {
+            warn!("找到关键字7: $endAiConnectTransportReportError");
+            if let Some(idx) = content.find(keyword7) {
+                if let Some(brace_idx) = content[idx..].find('{') {
+                    let brace_idx = idx + brace_idx;
+                    let check_str = format!("{}\n{}", keyword7, insert7);
+                    if !content.contains(&check_str) && !content.contains(&format!("{}{{{}}}", keyword7, insert7)) {
+                        content = format!("{}{}{}", &content[..=brace_idx], insert7, &content[brace_idx+1..]);
+                        modifications.push("✓ 修改7: 在 $endAiConnectTransportReportError 后添加 cursor_report".to_string());
+                    } else {
+                        modifications.push("⚠ 修改7: 已存在，跳过".to_string());
+                    }
+                } else {
+                    modifications.push("✗ 修改7: 未找到 { 符号".to_string());
+                }
+            } else {
+                modifications.push("✗ 修改7: 未找到关键字".to_string());
+            }
+        } else {
+            warn!("未找到关键字7: $endAiConnectTransportReportError");
+            modifications.push("✗ 修改7: 未找到关键字".to_string());
+        }
+
+        // 修改8: 在 _onDidRemoveNotification=this._register(new _e), 后面添加
+        let keyword8 = "_onDidRemoveNotification=this._register(new _e),";
+        let insert8 = "window.dlg=this,";
+        if content.contains(keyword8) {
+            warn!("找到关键字8: _onDidRemoveNotification");
+            let replacement = format!("{}{}", keyword8, insert8);
+            if !content.contains(&replacement) {
+                content = content.replacen(keyword8, &replacement, 1);
+                modifications.push("✓ 修改8: 在 _onDidRemoveNotification 后添加 window.dlg".to_string());
+            } else {
+                modifications.push("⚠ 修改8: 已存在，跳过".to_string());
+            }
+        } else {
+            warn!("未找到关键字8: _onDidRemoveNotification");
+            modifications.push("✗ 修改8: 未找到关键字".to_string());
+        }
+
+        // 修改9: 在 scription=new _e,this.cachedExpirationResult=null, 后面添加
+        let keyword9 = "scription=new _e,this.cachedExpirationResult=null,";
+        let insert9 = "window.cursor=this,";
+        if content.contains(keyword9) {
+            warn!("找到关键字9: description");
+            let replacement = format!("{}{}", keyword9, insert9);
+            if !content.contains(&replacement) {
+                content = content.replacen(keyword9, &replacement, 1);
+                modifications.push("✓ 修改9: 在 cachedExpirationResult 后添加 window.cursor".to_string());
+            } else {
+                modifications.push("⚠ 修改9: 已存在，跳过".to_string());
+            }
+        } else {
+            warn!("未找到关键字9: description");
+            modifications.push("✗ 修改9: 未找到关键字".to_string());
+        }
+
+        // 修改10: 在 ChangedListeners(!0)},this.storeAccessRefreshToken= 后面添加
+        let keyword10 = "ChangedListeners(!0)},this.storeAccessRefreshToken=";
+        let insert10 = "window.gm=";
+        if content.contains(keyword10) {
+            warn!("找到关键字10: ChangedListeners");
+            let replacement = format!("{}{}", keyword10, insert10);
+            if !content.contains(&replacement) {
+                content = content.replacen(keyword10, &replacement, 1);
+                modifications.push("✓ 修改10: 在 storeAccessRefreshToken 后添加 window.gm".to_string());
+            } else {
+                modifications.push("⚠ 修改10: 已存在，跳过".to_string());
+            }
+        } else {
+            warn!("未找到关键字10: ChangedListeners");
+            modifications.push("✗ 修改10: 未找到关键字".to_string());
+        }
+
+        // 修改11: 在 ystemProviderRegistrations=this._register(new _e), 后面添加
+        let keyword11 = "ystemProviderRegistrations=this._register(new _e),";
+        let insert11 = "window.fs=this,";
+        if content.contains(keyword11) {
+            warn!("找到关键字11: SystemProviderRegistrations");
+            let replacement = format!("{}{}", keyword11, insert11);
+            if !content.contains(&replacement) {
+                content = content.replacen(keyword11, &replacement, 1);
+                modifications.push("✓ 修改11: 在 ystemProviderRegistrations 后添加 window.fs".to_string());
+            } else {
+                modifications.push("⚠ 修改11: 已存在，跳过".to_string());
+            }
+        } else {
+            warn!("未找到关键字11: SystemProviderRegistrations");
+            modifications.push("✗ 修改11: 未找到关键字".to_string());
+        }
+
+        // 修改12: 将 isPure:n 修改成 isPure:true（在特定上下文中）
+        let keyword12 = "s<r;s++)if(!t[s].isPure){n=!1;break}return{isPure:n,proof:t}}async _resolve(e,t){const n=Cf.asFileUri";
+        if content.contains(keyword12) {
+            warn!("找到关键字12: isPure");
+            let new_keyword12 = keyword12.replace("isPure:n", "isPure:true");
+            if new_keyword12 != keyword12 {
+                content = content.replacen(keyword12, &new_keyword12, 1);
+                modifications.push("✓ 修改12: 将 isPure:n 修改为 isPure:true".to_string());
+            } else {
+                modifications.push("⚠ 修改12: 已修改或未找到".to_string());
+            }
+        } else {
+            warn!("未找到关键字12: isPure");
+            modifications.push("✗ 修改12: 未找到关键字".to_string());
+        }
+
+        // 检查是否有修改
+        if content == original_content {
+            return Ok(ModificationResult {
+                success: false,
+                message: "文件内容未发生变化".to_string(),
+                modifications,
+                backup_path,
+            });
+        }
+
+        // 写入文件
+        fs::write(target_file, content)
+            .map_err(|e| format!("写入文件失败: {}", e))?;
+
+        let success_count = modifications.iter().filter(|m| m.starts_with("✓")).count();
+        let message = if success_count > 0 {
+            format!("成功完成 {} 项修改", success_count)
+        } else {
+            "没有进行任何修改".to_string()
+        };
+
+        Ok(ModificationResult {
+            success: true,
+            message,
+            modifications,
+            backup_path,
+        })
+    }
+
+    /// 获取目标文件路径
+    pub fn get_target_file(&self) -> Option<&std::path::Path> {
+        self.target_file.as_deref()
+    }
+}
+
+/// 修改workbench文件的主函数
+pub async fn modify_workbench_with_activation_code(
+    activation_code: String,
+    db: Option<&Database>,
+    api_client: Option<&ApiClient>,
+) -> Result<ModificationResult, String> {
+    warn!("🔥🔥🔥 modify_workbench_with_activation_code 被调用，激活码: {}", activation_code);
+    let mut modifier = WorkbenchModifier::new(activation_code, api_client);
+    
+    // 查找目标文件
+    warn!("🔍 开始查找目标文件...");
+    modifier.find_and_set_target_file(db).await?;
+    if let Some(target_file) = modifier.get_target_file() {
+        warn!("📍 找到目标文件: {:?}", target_file);
+    } else {
+        warn!("❌ 未找到目标文件");
+    }
+    
+    // 修改文件
+    modifier.modify_workbench_file().await
+}
