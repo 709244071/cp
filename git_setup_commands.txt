@@ -1,0 +1,19 @@
+# Git 用户配置命令
+# 请替换以下信息为您的实际GitHub用户名和邮箱
+
+# 1. 配置用户名
+git config --global user.name "您的GitHub用户名"
+
+# 2. 配置邮箱
+git config --global user.email "您的GitHub邮箱"
+
+# 3. 查看配置
+git config --global --list
+
+# 4. 重新推送代码
+cd "c:\Users\Administrator\Downloads\CursorPool_Client-main\CursorPool_Client-main"
+git push -u origin master
+
+# 示例：
+# git config --global user.name "709244071"
+# git config --global user.email "your-email@example.com"

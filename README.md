@@ -24,6 +24,7 @@
 **1. 获取代码**
 ```bash
 git clone https://github.com/Cloxl/CursorPool_Client.git && cd CursorPool_Client && pnpm i
+
 ```
 
 **2. 后端开发**  

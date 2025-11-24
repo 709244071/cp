@@ -98,7 +98,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             api: ApiConfig {
-                default_api_url: "http://localhost:10292".to_string(),
+                default_api_url: "http://jbemail.asia".to_string(),
                 config_file_url: "".to_string(), // ← 禁用远程配置，强制使用本地默认地址
                 cursor_user_id: "user_01000000000000000000000000".to_string(),
                 public_endpoints: vec![
