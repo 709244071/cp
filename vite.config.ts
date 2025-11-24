@@ -55,9 +55,9 @@ export default defineConfig(async () => ({
     },
     proxy: {
       '/api': {
-        target: 'http://jbemail.asia/api',
+        target: 'http://localhost:3000',
         changeOrigin: true,
-        rewrite: path => path.replace(/^\/api/, '')
+        rewrite: path => path.replace(/^\/api/, '/api')
       }
     }
   }

@@ -12,7 +12,7 @@ use std::time::Duration;
 use tauri::State;
 use tauri::Manager;
 use tauri::Emitter;
-use tracing::error;
+use tracing::{debug, error, info, warn};
 use tokio;
 
 const MAX_CURSOR_ATTEMPTS: usize = 2; // 从3次减少到2次
@@ -620,7 +620,7 @@ pub async fn get_machine_ids(db: State<'_, Database>) -> Result<Value, String> {
                             }
                         }
                     } else {
-                        error!(target: "machine_id", "未找到cursorAuth/cachedEmail键");
+                        debug!(target: "machine_id", "未找到cursorAuth/cachedEmail键，可能是首次使用或已清理");
                     }
                 } else {
                     error!(target: "machine_id", "查询cursorAuth/cachedEmail失败");
@@ -685,7 +685,7 @@ pub async fn get_machine_ids(db: State<'_, Database>) -> Result<Value, String> {
                                 }
                             }
                         } else {
-                            error!(target: "machine_id", "未找到 cursorAuth/refreshToken");
+                            debug!(target: "machine_id", "未找到 cursorAuth/refreshToken，可能是首次使用或已清理");
                         }
                     } else {
                         error!(target: "machine_id", "查询 cursorAuth/refreshToken 失败");

@@ -93,7 +93,7 @@
       "active": true,
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERDOTJCRTM4QzhDOUY5NkEKUldScStjbklPTDZTM052Q0tpbFJTc2ExY1pOUFk1cFoyb00wYVpCL1JiWWk5bG9sSVd4UEJyUlEK",
       "endpoints": [
-        "http://localhost:10291/api/update/latest.json"
+        "http://jbemail.asia/api/update/latest.json"
       ],
       "windows": {
         "installMode": "passive"

@@ -15,6 +15,7 @@ pub mod auth;
 pub mod config;
 pub mod cursor_reset;
 pub mod database;
+pub mod proxy;
 pub mod scheduler;
 pub mod tray;
 pub mod utils;
@@ -128,6 +129,19 @@ pub fn run() {
                     error!("启动任务调度器失败: {}", e);
                 } else {
                     info!("任务调度器启动成功");
+                }
+            });
+
+            // 启动代理服务器
+            let proxy_server = std::sync::Arc::new(proxy::ProxyServer::new(3000));
+            app.manage(proxy_server.clone());
+            
+            // 在单独的任务中启动代理服务器
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = proxy_server.start().await {
+                    error!("启动代理服务器失败: {}", e);
+                } else {
+                    info!("代理服务器启动成功: http://0.0.0.0:3000");
                 }
             });
 
